@@ -12,6 +12,34 @@ const NAV_ITEMS: { id: Page; label: string; icon: string }[] = [
   { id: 'system-settings', label: 'System Settings', icon: '⚙️' },
 ];
 
+/** Emblem: a leaf inside a hexagon, with a spinning sensor orbit and a soft pulse. */
+function BrandMark() {
+  return (
+    <svg className="brand-mark shrink-0" width="44" height="44" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="brand-leaf" x1="14" y1="34" x2="34" y2="12" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#16a34a" />
+          <stop offset="0.6" stopColor="#4ade80" />
+          <stop offset="1" stopColor="#d9f99d" />
+        </linearGradient>
+        <radialGradient id="brand-core" cx="24" cy="24" r="20" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#22c55e" stopOpacity="0.35" />
+          <stop offset="1" stopColor="#22c55e" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="24" cy="24" r="20" fill="url(#brand-core)" />
+      <circle className="brand-pulse" cx="24" cy="24" r="16" stroke="#4ade80" strokeWidth="1" />
+      <path d="M24 6.5 39.2 15.25v17.5L24 41.5 8.8 32.75v-17.5L24 6.5Z" fill="#06150b" stroke="#22c55e" strokeOpacity="0.7" strokeWidth="1.2" />
+      <g className="brand-orbit">
+        <circle cx="24" cy="24" r="22" stroke="#4ade80" strokeOpacity="0.35" strokeWidth="1" strokeDasharray="3 6" />
+        <circle cx="24" cy="2" r="1.8" fill="#a3e635" />
+      </g>
+      <path d="M16 31c0-9 6.5-15 17-16-.5 10.5-6.8 17-15.5 17.2L16 31Z" fill="url(#brand-leaf)" />
+      <path d="M17.5 31.5C21 27 25 23 30 18.5" stroke="#052e16" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 interface SidebarProps {
   currentPage: Page;
   onNavigate: (page: Page) => void;
@@ -47,7 +75,7 @@ export default function Sidebar({ currentPage, onNavigate, mobileOpen, onMobileC
 
       <aside
         className={[
-          'fixed top-0 left-0 h-full z-40 flex flex-col',
+          'glass-sidebar fixed top-0 left-0 h-full z-40 flex flex-col',
           'w-64 transition-transform duration-300',
           'lg:translate-x-0',
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
@@ -55,15 +83,19 @@ export default function Sidebar({ currentPage, onNavigate, mobileOpen, onMobileC
         style={{ background: '#050e07', borderRight: '1px solid #1a3022' }}
       >
         {/* Logo */}
-        <div className="p-5 pb-4" style={{ borderBottom: '1px solid #1a3022' }}>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-2xl">🌿</span>
-            <div className="font-display text-green-400 text-xs tracking-widest font-700 uppercase">Smart Crop</div>
+        <div className="relative px-5 pt-5 pb-4">
+          <div className="flex items-center gap-3">
+            <BrandMark />
+            <div className="min-w-0">
+              <div className="font-display text-green-400 text-xs tracking-[0.3em] font-700 uppercase">Smart Crop</div>
+              <div className="brand-title font-display text-base leading-tight tracking-wider font-800 uppercase">
+                Monitoring System
+              </div>
+            </div>
           </div>
-          <div className="font-display text-green-50 text-sm leading-tight tracking-wider font-700 uppercase pl-8">
-            Monitoring System
+          <div className="absolute left-0 right-0 bottom-0" style={{ background: '#1a3022', height: 1 }}>
+            <div className="chrome-sheen" />
           </div>
-          <div className="font-mono text-xs mt-2 pl-8" style={{ color: '#4a7a58' }}>v2.4.1 — AgriTech IoT</div>
         </div>
 
         {/* Navigation */}
@@ -77,7 +109,7 @@ export default function Sidebar({ currentPage, onNavigate, mobileOpen, onMobileC
               <button
                 key={item.id}
                 onClick={() => handleNav(item.id)}
-                className="w-full flex items-center gap-3 px-4 py-2.5 text-left transition-all duration-150 group"
+                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-all duration-150 group ${active ? 'nav-active' : ''}`}
                 style={{
                   background: active ? 'linear-gradient(90deg, #22c55e20, transparent)' : 'transparent',
                   borderLeft: active ? '2px solid #22c55e' : '2px solid transparent',

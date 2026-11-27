@@ -54,3 +54,403 @@ body {
 
 .font-display { font-family: 'Barlow Condensed', sans-serif; }
 .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+/* -------------------------------------------------------------------------- */
+/*  Backdrop (src/components/Backdrop.tsx) — decorative only                   */
+/* -------------------------------------------------------------------------- */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 80% 60% at 70% -10%, #0b2a16 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 0% 100%, #06200f 0%, transparent 70%),
+    #030a05;
+}
+
+.backdrop-aurora {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.45;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+.backdrop-aurora-a {
+  width: 55vw; height: 45vw; top: -18vw; right: -10vw;
+  background: radial-gradient(circle, #16a34a 0%, transparent 70%);
+  animation: aurora-a 26s ease-in-out infinite alternate;
+}
+.backdrop-aurora-b {
+  width: 45vw; height: 40vw; bottom: -20vw; left: 10vw;
+  background: radial-gradient(circle, #0d9488 0%, transparent 70%);
+  opacity: 0.22;
+  animation: aurora-b 32s ease-in-out infinite alternate;
+}
+.backdrop-aurora-c {
+  width: 30vw; height: 30vw; top: 35%; left: 45%;
+  background: radial-gradient(circle, #65a30d 0%, transparent 70%);
+  opacity: 0.12;
+  animation: aurora-c 38s ease-in-out infinite alternate;
+}
+@keyframes aurora-a { to { transform: translate(-12vw, 8vw) scale(1.15); } }
+@keyframes aurora-b { to { transform: translate(18vw, -6vw) scale(0.9); } }
+@keyframes aurora-c { to { transform: translate(-20vw, 10vw) scale(1.3); } }
+
+/* Fine blueprint grid, fading out toward the edges */
+.backdrop-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(#22c55e12 1px, transparent 1px),
+    linear-gradient(90deg, #22c55e12 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 70% 60% at 55% 40%, #000 20%, transparent 75%);
+}
+
+/* Crop rows receding to the horizon, slowly moving toward the viewer */
+.backdrop-field {
+  position: absolute;
+  left: -25%;
+  right: -25%;
+  bottom: 0;
+  height: 48vh;
+  perspective: 320px;
+  perspective-origin: 50% 0%;
+  mask-image: linear-gradient(to top, #000 0%, #000 25%, transparent 100%);
+  opacity: 0.55;
+}
+.backdrop-field-plane {
+  position: absolute;
+  inset: 0 0 -60% 0;
+  transform: rotateX(62deg);
+  transform-origin: 50% 0%;
+  background-image:
+    linear-gradient(90deg, #22c55e26 1px, transparent 1px),
+    linear-gradient(#22c55e1a 1px, transparent 1px);
+  background-size: 70px 70px;
+  animation: field-move 6s linear infinite;
+}
+@keyframes field-move { to { background-position: 0 70px; } }
+
+/* Terrain contour lines */
+.backdrop-contours {
+  position: absolute;
+  width: 62vmax;
+  height: 62vmax;
+  top: -22vmax;
+  right: -18vmax;
+  opacity: 0.24;
+  animation: contour-spin 140s linear infinite;
+}
+.backdrop-contours-b {
+  width: 46vmax;
+  height: 46vmax;
+  top: auto;
+  right: auto;
+  bottom: -20vmax;
+  left: -12vmax;
+  opacity: 0.16;
+  animation-direction: reverse;
+  animation-duration: 180s;
+}
+@keyframes contour-spin { to { transform: rotate(360deg); } }
+
+/* Pollen / spores drifting up */
+.backdrop-particles span {
+  position: absolute;
+  bottom: -10px;
+  border-radius: 50%;
+  opacity: 0;
+  animation-name: particle-rise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes particle-rise {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 0.7; }
+  85% { opacity: 0.5; }
+  100% { transform: translate(var(--drift), -105vh); opacity: 0; }
+}
+
+/* A sensor scan line sweeping the screen */
+.backdrop-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 140px;
+  top: -140px;
+  background: linear-gradient(to bottom, transparent, #22c55e0c 70%, #4ade8026 100%);
+  border-bottom: 1px solid #4ade8022;
+  animation: scan 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes scan {
+  0% { transform: translateY(0); opacity: 0; }
+  8% { opacity: 1; }
+  60% { opacity: 1; }
+  70%, 100% { transform: translateY(calc(100vh + 140px)); opacity: 0; }
+}
+
+.backdrop-grain {
+  position: absolute;
+  inset: -50%;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: grain 1.2s steps(4) infinite;
+}
+@keyframes grain {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-3%, 2%); }
+  50% { transform: translate(2%, -3%); }
+  75% { transform: translate(-2%, -1%); }
+}
+
+.backdrop-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, #010402cc 100%);
+}
+
+/* Soft light following the pointer (--cx/--cy set by Backdrop.tsx) */
+.backdrop-spotlight {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(520px circle at var(--cx, -1000px) var(--cy, -1000px), #22c55e17, transparent 60%);
+}
+
+/* Field radar in the bottom-right corner */
+.backdrop-radar {
+  position: absolute;
+  width: 42vmin;
+  height: 42vmin;
+  right: -8vmin;
+  bottom: -8vmin;
+  border-radius: 50%;
+  opacity: 0.5;
+  background:
+    radial-gradient(circle, transparent 0 24%, #22c55e30 24.4%, transparent 25% 49%, #22c55e30 49.4%, transparent 50% 74%, #22c55e30 74.4%, transparent 75% 99%, #22c55e45 99.4%, transparent 100%),
+    linear-gradient(#22c55e22, #22c55e22) center / 100% 1px no-repeat,
+    linear-gradient(#22c55e22, #22c55e22) center / 1px 100% no-repeat;
+  mask-image: radial-gradient(circle, #000 60%, transparent 72%);
+}
+.backdrop-radar-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg 300deg, #22c55e10 320deg, #4ade8070 359deg, transparent 360deg);
+  animation: contour-spin 4s linear infinite;
+}
+.backdrop-radar span {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #a3e635;
+  box-shadow: 0 0 10px #a3e635;
+  opacity: 0;
+  animation: blip 4s ease-out infinite;
+}
+@keyframes blip {
+  0% { opacity: 1; transform: scale(1.4); }
+  60% { opacity: 0.15; transform: scale(1); }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop *,
+  .brand-mark *,
+  .brand-title,
+  .chrome-sheen,
+  .page-enter,
+  .page-enter .rounded-xl,
+  .page-title::after {
+    animation: none !important;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Glass chrome and cards                                                     */
+/* -------------------------------------------------------------------------- */
+.glass-sidebar {
+  background: linear-gradient(180deg, #06120ae6 0%, #040c06eb 100%) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 1px 0 0 #22c55e14, 12px 0 40px -20px #000;
+}
+.glass-header {
+  background: #050e07b8 !important;
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+/* Glowing hairline under the header */
+.glass-header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #22c55e80 30%, #a3e63580 50%, #22c55e80 70%, transparent);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* The pages' panels (rounded-xl on #0a1a10): frosted, with a soft top highlight */
+/*
+ * Each panel also gets HUD corner brackets and a light that follows the pointer
+ * (--mx/--my, set by Backdrop.tsx). Drawn as background layers, so the panel's layout is untouched.
+ */
+main .rounded-xl[style*="rgb(10, 26, 16)"] {
+  --hud: #4ade8099;
+  background-image:
+    radial-gradient(420px circle at var(--mx, -1000px) var(--my, -1000px), #22c55e1c, transparent 45%),
+    linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)),
+    linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)),
+    linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)),
+    linear-gradient(var(--hud), var(--hud)), linear-gradient(var(--hud), var(--hud)) !important;
+  background-size:
+    100% 100%,
+    12px 1px, 1px 12px,
+    12px 1px, 1px 12px,
+    12px 1px, 1px 12px,
+    12px 1px, 1px 12px !important;
+  background-position:
+    0 0,
+    6px 6px, 6px 6px,
+    calc(100% - 6px) 6px, calc(100% - 6px) 6px,
+    6px calc(100% - 6px), 6px calc(100% - 6px),
+    calc(100% - 6px) calc(100% - 6px), calc(100% - 6px) calc(100% - 6px) !important;
+  background-repeat: no-repeat !important;
+  background-color: #0a1a10b3 !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 #4ade8014, 0 10px 30px -18px #000;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+main .rounded-xl[style*="rgb(10, 26, 16)"]:hover {
+  border-color: #22c55e40 !important;
+  box-shadow: inset 0 1px 0 #4ade8026, 0 0 0 1px #22c55e14, 0 14px 40px -18px #16a34a55;
+}
+
+/* Brand emblem in the sidebar */
+.brand-mark .brand-orbit {
+  transform-origin: 24px 24px;
+  animation: contour-spin 9s linear infinite;
+}
+.brand-mark .brand-pulse {
+  transform-origin: 24px 24px;
+  animation: brand-pulse 3s ease-out infinite;
+}
+@keyframes brand-pulse {
+  0% { transform: scale(0.85); opacity: 0.7; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+.brand-title {
+  background: linear-gradient(90deg, #f0fdf4 0%, #86efac 45%, #a3e635 60%, #f0fdf4 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: title-shine 7s ease-in-out infinite;
+}
+@keyframes title-shine {
+  0%, 100% { background-position: 100% 0; }
+  50% { background-position: 0 0; }
+}
+
+/* Thin animated light running along the bottom of the logo block */
+.chrome-sheen {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #4ade80, transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: sheen 5s ease-in-out infinite;
+  opacity: 0.7;
+}
+@keyframes sheen {
+  0% { background-position: -40% 0; }
+  100% { background-position: 140% 0; }
+}
+
+/* Active navigation item glow */
+.nav-active {
+  box-shadow: inset 0 0 24px -12px #22c55e;
+}
+
+/* Navigation: items slide slightly and light up on hover */
+aside nav button {
+  position: relative;
+  overflow: hidden;
+}
+aside nav button > span:first-child {
+  transition: transform 0.25s ease, filter 0.25s ease;
+}
+aside nav button:hover > span:first-child {
+  transform: translateX(3px) scale(1.1);
+  filter: drop-shadow(0 0 6px #4ade80aa);
+}
+aside nav button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #4ade8014, transparent);
+  transform: translateX(-100%);
+  transition: transform 0.5s ease;
+  pointer-events: none;
+}
+aside nav button:hover::after {
+  transform: translateX(100%);
+}
+
+/* Page entrance: the page fades in and its panels rise one after another */
+.page-enter {
+  animation: page-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes page-in {
+  from { opacity: 0; filter: blur(4px); }
+}
+.page-enter .rounded-xl[style*="rgb(10, 26, 16)"] {
+  animation: panel-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.page-enter > * > :nth-child(2) .rounded-xl,
+.page-enter > * > :nth-child(2).rounded-xl { animation-delay: 0.06s; }
+.page-enter > * > :nth-child(3) .rounded-xl,
+.page-enter > * > :nth-child(3).rounded-xl { animation-delay: 0.12s; }
+.page-enter > * > :nth-child(4) .rounded-xl,
+.page-enter > * > :nth-child(4).rounded-xl { animation-delay: 0.18s; }
+.page-enter > * > :nth-child(n + 5) .rounded-xl,
+.page-enter > * > :nth-child(n + 5).rounded-xl { animation-delay: 0.24s; }
+@keyframes panel-rise {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+/* Big numbers glow in their own colour */
+main .font-display.text-3xl,
+main .font-display.text-4xl {
+  text-shadow: 0 0 22px color-mix(in srgb, currentColor 40%, transparent);
+}
+
+/* Blinking terminal cursor after the page title in the header */
+.page-title::after {
+  content: '';
+  display: inline-block;
+  width: 0.5em;
+  height: 0.9em;
+  margin-left: 0.35em;
+  vertical-align: -0.08em;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+  animation: cursor-blink 1.1s steps(1) infinite;
+}
+@keyframes cursor-blink {
+  50% { opacity: 0; }
+}
+.page-title {
+  animation: title-in 0.4s ease backwards;
+}
+@keyframes title-in {
+  from { opacity: 0; letter-spacing: 0.3em; }
+}

@@ -121,6 +121,13 @@ export const stopRecording = (zoneId: string) =>
 export const deleteRecording = (id: number) =>
   mutateJson<unknown>(`/api/recordings/${id}`, "DELETE")
 
+/** Deletes every finished recording, or only one zone's; ones still recording are kept. */
+export const deleteAllRecordings = (zoneId?: string) =>
+  mutateJson<{ deleted: number; skipped: number }>(
+    zoneId ? `/api/recordings?zoneId=${encodeURIComponent(zoneId)}` : "/api/recordings",
+    "DELETE",
+  )
+
 /* -------------------------------- settings -------------------------------- */
 function parseSettings(value: unknown): ApiSettings & { csrfToken?: string } {
   if (

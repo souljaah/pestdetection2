@@ -26,6 +26,16 @@ export interface LiveDetections {
   zones: Record<string, LiveZoneDetection>;
 }
 
+/** Counts boxes per pest for display, e.g. '2 aphids, 1 grasshopper'. */
+export function summarizeBoxes(boxes: LiveBox[]): string {
+  const counts = new Map<string, number>();
+  for (const box of boxes) {
+    const pest = box.pestClass.toLowerCase();
+    counts.set(pest, (counts.get(pest) ?? 0) + 1);
+  }
+  return [...counts].map(([pest, count]) => `${count} ${pest}${count > 1 ? 's' : ''}`).join(', ');
+}
+
 const EMPTY: LiveDetections = { available: false, message: '', threshold: 0, zones: {} };
 const POLL_MS = 400;
 

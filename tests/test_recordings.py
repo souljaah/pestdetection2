@@ -139,3 +139,30 @@ def test_starting_the_api_never_deletes_recording_files(tmp_path):
     app = create_app({"TESTING": True, "SQLITE_PATH": str(tmp_path / "other.sqlite3"), "DEVICE_API_KEY": "k"})
     app.extensions["agri_database"].close()
     assert all(path.exists() for path in kept)
+
+
+def test_delete_all_removes_every_finished_recording_and_its_files(client):
+    recordings.RECORDINGS_DIR.mkdir(parents=True, exist_ok=True)
+    database = client.application.extensions["agri_database"]
+    for rec_id, zone_id, status in [(1, 1, "completed"), (2, 2, "failed"), (3, 2, "completed"), (4, 3, "recording")]:
+        (recordings.RECORDINGS_DIR / f"{rec_id}.mjpg").write_bytes(recordings.FRAME_HEADER.pack(0, len(JPEG)) + JPEG)
+        recordings.boxes_path(rec_id).write_text("")
+        database.execute(
+            """
+            INSERT INTO recordings (id, zone_id, stream_url, status, started_at, file_name, frame_count)
+            VALUES (?, ?, 'http://camera', ?, '2026-10-27T00:00:00+00:00', ?, 1)
+            """,
+            [rec_id, zone_id, status, f"{rec_id}.mjpg"],
+        )
+    headers = csrf(client)
+    assert client.delete("/api/recordings").status_code == 403  # CSRF protected
+
+    one_zone = client.delete("/api/recordings?zoneId=2", headers=headers).get_json()
+    assert one_zone == {"deleted": 2, "skipped": 0}
+    assert sorted(r["id"] for r in client.get("/api/recordings").get_json()) == [1, 4]
+
+    everything = client.delete("/api/recordings", headers=headers).get_json()
+    assert everything == {"deleted": 1, "skipped": 1}  # the one still recording is kept
+    assert [r["id"] for r in client.get("/api/recordings").get_json()] == [4]
+    left = sorted(p.name for p in recordings.RECORDINGS_DIR.iterdir())
+    assert left == ["4-boxes.jsonl", "4.mjpg"]

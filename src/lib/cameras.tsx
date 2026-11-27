@@ -24,7 +24,7 @@ export interface CameraTelemetry {
 }
 
 /** The only pest classes the system detects. Change the list here and every filter follows. */
-export const PEST_CLASSES = ['Aphid', 'Whitefly', 'Leafhopper', 'Mealybug'] as const;
+export const PEST_CLASSES = ['Aphid', 'Grasshopper', 'Whitefly', 'Leafhopper', 'Mealybug'] as const;
 
 const pestStem = (p: string) =>
   p.toLowerCase().replace(/[^a-z]/g, '').replace(/(ies|y|s)$/, '');

@@ -18,15 +18,19 @@ class FakeTensor:
 
 
 class FakeModel:
-    """Stands in for YOLO: always finds one aphid in the top-left quarter."""
+    """Stands in for YOLO: always finds one pest (an aphid by default) in the top-left quarter."""
+
+    def __init__(self, pest="aphid", score=0.9):
+        self.pest = pest
+        self.score = score
 
     def predict(self, image, conf, verbose):
         boxes = type("Boxes", (), {
             "xyxyn": FakeTensor([[0.1, 0.2, 0.3, 0.5]]),
-            "conf": FakeTensor([0.9]),
+            "conf": FakeTensor([self.score]),
             "cls": FakeTensor([0]),
         })()
-        return [type("Result", (), {"names": {0: "aphid"}, "boxes": boxes})()]
+        return [type("Result", (), {"names": {0: self.pest}, "boxes": boxes})()]
 
 
 @pytest.fixture()
@@ -38,7 +42,7 @@ def app(tmp_path: Path):
 
 def test_frames_from_a_live_feed_produce_boxes_and_one_logged_detection(app):
     detector = app.extensions["pest_detector"]
-    detector.model = FakeModel()
+    detector.models = {"aphid.pt": FakeModel()}
     frame = cv2.imencode(".jpg", np.zeros((480, 640, 3), dtype=np.uint8))[1].tobytes()
     client = app.test_client()
 
@@ -59,6 +63,54 @@ def test_frames_from_a_live_feed_produce_boxes_and_one_logged_detection(app):
     assert [(d["zoneId"], d["pestClass"], d["confidence"]) for d in detections] == [(2, "Aphid", 90.0)]
     assert client.get("/api/detections/current").get_json()["2"]["box"] == {"x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3}
     assert client.get("/api/alerts").get_json()[0]["type"] == "pest_detected"
+
+
+def test_every_model_runs_and_each_pest_is_boxed_and_logged(app):
+    detector = app.extensions["pest_detector"]
+    # Same spot on purpose, and the aphid scores higher: the grasshopper must still be kept and logged
+    detector.models = {"aphid.pt": FakeModel("aphid", 0.95), "grasshopper.pt": FakeModel("grasshopper", 0.9)}
+    frame = cv2.imencode(".jpg", np.zeros((480, 640, 3), dtype=np.uint8))[1].tobytes()
+    client = app.test_client()
+
+    deadline = time.monotonic() + 5
+    zone = None
+    while time.monotonic() < deadline and not (zone and zone["boxes"]):
+        detector.feed(2, frame)
+        time.sleep(0.05)
+        zone = client.get("/api/detections/live").get_json()["zones"].get("2")
+    for _ in range(5):
+        detector.feed(2, frame)
+        time.sleep(0.05)
+    zone = client.get("/api/detections/live").get_json()["zones"]["2"]
+
+    assert sorted(b["pestClass"] for b in zone["boxes"]) == ["Aphid", "Grasshopper"]
+    assert client.get("/api/detections/live").get_json()["message"] == "aphid.pt, grasshopper.pt running"
+    detections = client.get("/api/detections").get_json()
+    assert sorted(d["pestClass"] for d in detections) == ["Aphid", "Grasshopper"]
+
+
+def test_a_model_that_fails_to_load_does_not_stop_the_others(app, tmp_path, monkeypatch):
+    pytest.importorskip("ultralytics")
+    import ultralytics
+
+    import api.detection as detection
+
+    monkeypatch.setattr(detection, "MODELS_DIR", tmp_path)
+    (tmp_path / "bad.pt").touch()
+    (tmp_path / "good.pt").touch()
+
+    def fake_yolo(path):
+        if path.endswith("bad.pt"):
+            raise ValueError("corrupt file")
+        return FakeModel()
+
+    monkeypatch.setattr(ultralytics, "YOLO", fake_yolo)
+    detector = app.extensions["pest_detector"]
+    detector._load_model()
+
+    assert list(detector.models) == ["good.pt"] and detector.model_error is None
+    available, message = detector.status()
+    assert available and message == "good.pt running (could not load bad.pt: corrupt file)"
 
 
 def test_live_endpoint_reports_status_without_frames(app):
@@ -123,7 +175,7 @@ def test_boxes_are_saved_with_the_recording(app, tmp_path, monkeypatch):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Camera)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    app.extensions["pest_detector"].model = FakeModel()
+    app.extensions["pest_detector"].models = {"aphid.pt": FakeModel()}
     client = app.test_client()
     headers = {"X-CSRF-Token": client.get("/api/csrf").get_json()["csrfToken"]}
     client.put("/api/zones/1/stream", json={"streamUrl": f"http://127.0.0.1:{server.server_address[1]}/s"}, headers=headers)
@@ -153,3 +205,55 @@ def wait_until(predicate, seconds=5.0):
             return True
         time.sleep(0.05)
     return False
+
+
+class FakeClassifier:
+    """Stands in for the YOLO pest classifier: names every crop `label` with `score`."""
+
+    def __init__(self, label="grasshopper", score=0.97):
+        self.label, self.score = label, score
+        self.names = {0: "aphid", 1: "grasshopper", 2: "other", 3: "whitefly"}
+
+    def predict(self, crops, verbose):
+        top = next(i for i, n in self.names.items() if n == self.label)
+        probs = type("Probs", (), {"top1": top, "top1conf": self.score})()
+        return [type("Result", (), {"names": self.names, "probs": probs})() for _ in crops]
+
+
+def test_classifier_merges_overlapping_boxes_and_names_the_pest(app):
+    detector = app.extensions["pest_detector"]
+    # Both detectors fire on the same insect; the classifier says it is a grasshopper
+    detector.models = {"aphid.pt": FakeModel("aphid", 0.95), "grasshopper.pt": FakeModel("grasshopper", 0.6)}
+    detector.classifier = FakeClassifier("grasshopper", 0.97)
+    frame = cv2.imencode(".jpg", np.zeros((480, 640, 3), dtype=np.uint8))[1].tobytes()
+    client = app.test_client()
+
+    deadline = time.monotonic() + 5
+    zone = None
+    while time.monotonic() < deadline and not (zone and zone["boxes"]):
+        detector.feed(2, frame)
+        time.sleep(0.05)
+        zone = client.get("/api/detections/live").get_json()["zones"].get("2")
+
+    assert zone["boxes"] == [{"pestClass": "Grasshopper", "confidence": 97.0, "x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3}]
+    assert client.get("/api/detections/live").get_json()["message"].endswith("checked by pest classifier")
+    assert [d["pestClass"] for d in client.get("/api/detections").get_json()] == ["Grasshopper"]
+
+
+def test_classifier_drops_insects_that_are_not_one_of_the_pests():
+    from api.detection import classify_boxes
+
+    image = np.zeros((480, 640, 3), dtype=np.uint8)
+    boxes = [box(0.1, 90.0), box(0.6, 70.0)]
+    assert classify_boxes(FakeClassifier("other", 0.99), image, boxes) == []
+    named = classify_boxes(FakeClassifier("whitefly", 0.9), image, boxes)
+    assert [(b["pestClass"], b["confidence"], b["x"]) for b in named] == [("Whitefly", 90.0, 0.1), ("Whitefly", 90.0, 0.6)]
+
+
+def test_a_box_inside_a_bigger_one_is_dropped_as_part_of_the_same_insect():
+    from api.detection import drop_parts
+
+    whole = {"pestClass": "Grasshopper", "confidence": 95.0, "x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5}
+    leg = {"pestClass": "Aphid", "confidence": 90.0, "x": 0.2, "y": 0.2, "w": 0.1, "h": 0.1}
+    elsewhere = {"pestClass": "Whitefly", "confidence": 90.0, "x": 0.8, "y": 0.8, "w": 0.1, "h": 0.1}
+    assert drop_parts([leg, whole, elsewhere]) == [whole, elsewhere]

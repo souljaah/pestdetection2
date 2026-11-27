@@ -157,20 +157,24 @@ camera streams still need an HTTPS camera gateway, reverse proxy, or tunnel.
 
 ## Pest detection (YOLO model)
 
-- Put the trained model in `models/` (the aphid model is `models/aphid_detector_best.pt`;
-  or set `DETECTION_MODEL=path/to/model.pt`) and install the detector once, venv active:
-  `pip install -r requirements-detect.txt`.
-- While a feed is live on **Live Monitoring**, the API runs the model on the frames it is
-  recording and draws a red box with the confidence around every aphid. The *AI MODEL* line
-  under the feed shows whether the model is running and what it found.
+- Put the trained models in `models/` (`models/aphid_detector_best.pt`,
+  `models/grasshopper_detector_best.pt` and `models/whitefly_detector_best.pt`; every model there runs on each frame, or set
+  `DETECTION_MODEL=path/to/model.pt` to run only that one) and install the detector once,
+  venv active: `pip install -r requirements-detect.txt`.
+- Each detector knows one pest and fires on almost any insect, so every box is checked by the
+  pest classifier `models/classifier/pest_classifier.pt` (aphid / grasshopper / whitefly /
+  other insect, trained on the 1,500 photos per pest in `balanced_pest_dataset`). It names the
+  pest, drops other insects, and its confidence is what the threshold applies to. The *AI MODEL*
+  line ends with "checked by pest classifier" when it is active.
+- While a feed is live on **Live Monitoring**, the API runs the models on the frames it is
+  recording and draws a red box with the confidence around every pest. The *AI MODEL* line
+  under the feed shows whether the models are running and what they found.
 - A detection is saved to Detection Logs / History / alerts when a pest appears (at most once
-  every 30 s per zone, so a pest that stays in view is not logged on every frame).
+  every 30 s per zone and pest, so a pest that stays in view is not logged on every frame).
 - Only boxes at or above **System Settings → Detection Confidence Threshold** count. The
   aphid model typically scores 75–85 %, so set the threshold to about 60–70 % to see them.
 - Live boxes are smoothed over frames: a pest is shown once it is found in 2 frames in a
   row (removes one-frame false alarms) and stays through 2 missed frames (less flicker).
-  Measured on the 32 labeled validation images (190 aphids), the model finds 86 % of aphids
-  with 92 % of boxes correct at a 50 % threshold, but only 33 % of aphids at 85 %.
 - The boxes are saved with each recording (`instance/recordings/<id>-boxes.jsonl`) and drawn
   again on the **Recordings** page at the moment they were found. Red marks on the timeline
   show where pests appear, recordings with a pest show **⚠ PEST**, and *Boxes on/off*

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useZones } from '../lib/cameras';
-import { ApiError, deleteRecording } from '../lib/api';
+import { ApiError, deleteAllRecordings, deleteRecording } from '../lib/api';
 import {
   boxesAt,
   formatBytes,
@@ -224,6 +224,7 @@ export default function Recordings() {
   const [zoneFilter, setZoneFilter] = useState('All');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [actionError, setActionError] = useState('');
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const filtered = useMemo(
     () => recordings.filter(r => zoneFilter === 'All' || r.zoneName === zoneFilter),
@@ -247,6 +248,30 @@ export default function Recordings() {
       setActionError(e instanceof ApiError ? e.message : 'Delete failed');
     }
   };
+
+  // Deletes every recording shown in the list (all zones, or the zone picked in the filter)
+  const removeAll = async () => {
+    const deletable = filtered.filter(r => r.status !== 'recording');
+    if (deletable.length === 0) return;
+    const scope = zoneFilter === 'All' ? '' : ` for ${zoneFilter}`;
+    const kept = filtered.length - deletable.length;
+    const note = kept > 0 ? ` ${kept} still recording will be kept.` : '';
+    if (!window.confirm(`Delete all ${deletable.length} recordings${scope}?${note} This cannot be undone.`)) return;
+    // Close the player first so its stream releases the file
+    setSelectedId(null);
+    setDeletingAll(true);
+    try {
+      const zone = zones.find(z => z.name === zoneFilter);
+      await deleteAllRecordings(zoneFilter === 'All' || !zone ? undefined : String(zone.id));
+      setActionError('');
+    } catch (e) {
+      setActionError(e instanceof ApiError ? e.message : 'Delete failed');
+    } finally {
+      setDeletingAll(false);
+      await refetch();
+    }
+  };
+  const canDeleteAll = filtered.some(r => r.status !== 'recording');
 
   return (
     <div className="space-y-5">
@@ -287,14 +312,25 @@ export default function Recordings() {
         <div className="lg:col-span-2 rounded-xl overflow-hidden" style={{ background: '#0a1a10', border: '1px solid #1a3022' }}>
           <div className="px-4 py-3 flex items-center justify-between gap-3" style={{ borderBottom: '1px solid #1a3022' }}>
             <span className="font-mono text-xs text-green-500">{filtered.length} recordings</span>
-            <select
-              value={zoneFilter}
-              onChange={e => setZoneFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg font-mono text-xs text-green-100 appearance-none"
-              style={{ background: '#0d2115', border: '1px solid #1a3022', outline: 'none' }}
-            >
-              {ZONES.map(o => <option key={o}>{o}</option>)}
-            </select>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => void removeAll()}
+                disabled={!canDeleteAll || deletingAll}
+                className="font-mono text-xs px-2.5 py-1.5 rounded disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ border: '1px solid #1a3022', color: '#ef4444' }}
+                title={zoneFilter === 'All' ? 'Delete every recording' : `Delete every ${zoneFilter} recording`}
+              >
+                {deletingAll ? 'Deleting…' : 'Delete All'}
+              </button>
+              <select
+                value={zoneFilter}
+                onChange={e => setZoneFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-lg font-mono text-xs text-green-100 appearance-none"
+                style={{ background: '#0d2115', border: '1px solid #1a3022', outline: 'none' }}
+              >
+                {ZONES.map(o => <option key={o}>{o}</option>)}
+              </select>
+            </div>
           </div>
           <div className="max-h-[560px] overflow-y-auto">
             {filtered.map(r => {

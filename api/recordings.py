@@ -526,6 +526,11 @@ def register_recordings(
             raise RecordingNotFound("Recording not found.")
         if row["status"] == "recording":
             return jsonify(error="recording_in_progress", message="Stop the live feed before deleting this recording."), 409
+        remove_recording(row)
+        return jsonify(id=recording_id, deleted=True)
+
+    def remove_recording(row: dict[str, Any]) -> None:
+        recording_id = row["id"]
         db().execute("DELETE FROM recordings WHERE id = ?", [recording_id])
         deleted_ids.add(recording_id)
         paths = [boxes_path(recording_id)] + ([RECORDINGS_DIR / row["file_name"]] if row["file_name"] else [])
@@ -535,7 +540,25 @@ def register_recordings(
             except PermissionError:
                 # Still open in a player (Windows locks open files): delete it once it is released.
                 threading.Thread(target=remove_file, args=(path,), daemon=True).start()
-        return jsonify(id=recording_id, deleted=True)
+
+    @app.delete("/api/recordings")
+    @require_csrf
+    def delete_all_recordings() -> Any:
+        """Deletes every recording (only one zone's with ?zoneId=); ones still recording are kept."""
+        clauses, args = ["status != 'recording'"], []
+        if request.args.get("zoneId"):
+            try:
+                args.append(int(cast(str, request.args["zoneId"])))
+            except ValueError as exc:
+                raise ValidationError("zoneId must be an integer.") from exc
+            clauses.append("zone_id = ?")
+        rows = db().query(f"SELECT * FROM recordings WHERE {' AND '.join(clauses)}", args)
+        for row in rows:
+            remove_recording(row)
+        skipped = db().query_one(
+            "SELECT COUNT(*) AS n FROM recordings WHERE status = 'recording'" + (" AND zone_id = ?" if args else ""), args
+        )
+        return jsonify(deleted=len(rows), skipped=int(skipped["n"]) if skipped else 0)
 
     @app.get("/api/recordings/<int:recording_id>/boxes")
     def recording_boxes(recording_id: int) -> Any:

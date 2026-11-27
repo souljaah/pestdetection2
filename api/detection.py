@@ -1,4 +1,5 @@
-"""Pest detection on the live camera feeds with the YOLO model in models/ (e.g. aphid_detector_best.pt).
+"""Pest detection on the live camera feeds with the YOLO models in models/ (aphid_detector_best.pt,
+grasshopper_detector_best.pt, whitefly_detector_best.pt). Every model file there runs on each frame.
 
 The recorder (api/recordings.py) already reads every frame of a feed that is live on the
 Live Monitoring page; it hands each frame to this module, so the camera is not opened twice.
@@ -7,8 +8,15 @@ For each zone a worker runs the model on the newest frame and keeps the boxes in
   GET /api/detections/live  ->  boxes per zone, drawn over the feed (refreshed several times a second)
 
 When a pest appears it is also saved like any device detection (detections + system_events +
-alerts tables), at most once per LOG_COOLDOWN_SECONDS per zone so the logs are not flooded.
+alerts tables), at most once per LOG_COOLDOWN_SECONDS per zone and pest so the logs are not flooded.
 Only boxes at or above the Detection Confidence Threshold (System Settings) count.
+
+The detectors each know one pest and fire on almost any insect (the aphid model scores most
+grasshoppers above 50 %), so their labels alone are unreliable. When models/classifier/pest_classifier.pt
+(or DETECTION_CLASSIFIER) is present, every box is checked by that classifier (aphid / grasshopper / whitefly / other insect):
+overlapping boxes from different models are merged, the classifier names the pest on the crop, and
+boxes it calls "other" are dropped. The confidence shown is the classifier's. Without the file the
+detectors' own labels and scores are used as before.
 
 Needs `pip install -r requirements-detect.txt` (Ultralytics). Without it, or without a model
 file, everything else keeps working and /api/detections/live reports why detection is off.
@@ -46,12 +54,29 @@ HOLD_FRAMES = 2
 MATCH_IOU = 0.3
 SMOOTHING = 0.5  # weight of the newest frame when averaging a box's position and confidence
 
+CLASSIFIER_FILE = Path("classifier") / "pest_classifier.pt"  # inside MODELS_DIR
+# With the classifier the detectors only have to find an insect, so they run at a fixed low
+# confidence (the whitefly model rarely scores its own pest above 50 %) and the classifier decides.
+# Tuned on 610 held-out labeled photos (aphid / grasshopper / whitefly / 16 other insects).
+DETECTOR_CONF = 0.25
+MERGE_IOU = 0.5  # boxes from different models overlapping this much are the same insect
+# A box lying this much inside a bigger one is usually a part of that insect (a leg, a wing),
+# which the classifier tends to misname, so it is dropped.
+CONTAIN = 0.6
+MAX_CANDIDATES = 12  # boxes per frame passed to the classifier, strongest first
+CROP_PAD = 0.15  # context around a box for the classifier, as a fraction of its size
+NOT_A_PEST = "other"
 
-def _iou(a: dict[str, Any], b: dict[str, Any]) -> float:
+
+def _intersection(a: dict[str, Any], b: dict[str, Any]) -> float:
     x1, y1 = max(a["x"], b["x"]), max(a["y"], b["y"])
     x2 = min(a["x"] + a["w"], b["x"] + b["w"])
     y2 = min(a["y"] + a["h"], b["y"] + b["h"])
-    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    return max(0.0, x2 - x1) * max(0.0, y2 - y1)
+
+
+def _iou(a: dict[str, Any], b: dict[str, Any]) -> float:
+    inter = _intersection(a, b)
     union = a["w"] * a["h"] + b["w"] * b["h"] - inter
     return inter / union if union > 0 else 0.0
 
@@ -66,6 +91,8 @@ def track_boxes(
     for box in sorted(found, key=lambda b: -b["confidence"]):
         best, best_iou = None, MATCH_IOU
         for i in unmatched:
+            if tracks[i]["box"]["pestClass"] != box["pestClass"]:
+                continue
             overlap = _iou(tracks[i]["box"], box)
             if overlap >= best_iou:
                 best, best_iou = i, overlap
@@ -89,13 +116,67 @@ def track_boxes(
     return [dict(t["box"]) for t in tracks if t["shown"]]
 
 
-def model_path() -> Path | None:
+def merge_boxes(boxes: list[dict[str, Any]], iou: float = MERGE_IOU) -> list[dict[str, Any]]:
+    """Keeps the strongest of boxes that overlap by `iou` or more, whatever model found them."""
+    kept: list[dict[str, Any]] = []
+    for box in sorted(boxes, key=lambda b: -b["confidence"]):
+        if all(_iou(box, other) < iou for other in kept):
+            kept.append(box)
+    return kept
+
+
+def crop(image: Any, box: dict[str, Any], pad: float = CROP_PAD) -> Any:
+    height, width = image.shape[:2]
+    px, py = box["w"] * pad, box["h"] * pad
+    x1, y1 = max(0, int((box["x"] - px) * width)), max(0, int((box["y"] - py) * height))
+    x2 = min(width, int((box["x"] + box["w"] + px) * width) + 1)
+    y2 = min(height, int((box["y"] + box["h"] + py) * height) + 1)
+    return image[y1:y2, x1:x2]
+
+
+def classify_boxes(classifier: Any, image: Any, boxes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Relabels each box with the classifier's pest and confidence; drops what it calls not a pest."""
+    candidates = merge_boxes(boxes)[:MAX_CANDIDATES]
+    crops = [crop(image, b) for b in candidates]
+    candidates = [b for b, c in zip(candidates, crops) if c.size]
+    crops = [c for c in crops if c.size]
+    if not crops:
+        return []
+    results = classifier.predict(crops, verbose=False)
+    verified = []
+    for box, result in zip(candidates, results):
+        top = int(result.probs.top1)
+        name = str(result.names.get(top, NOT_A_PEST))
+        if name.lower() == NOT_A_PEST:
+            continue
+        verified.append({**box, "pestClass": name.capitalize(), "confidence": round(float(result.probs.top1conf) * 100, 1)})
+    return drop_parts(verified)
+
+
+def drop_parts(boxes: list[dict[str, Any]], contain: float = CONTAIN) -> list[dict[str, Any]]:
+    kept: list[dict[str, Any]] = []
+    for box in sorted(boxes, key=lambda b: -b["w"] * b["h"]):
+        area = box["w"] * box["h"]
+        if all(_intersection(box, other) < contain * area for other in kept):
+            kept.append(box)
+    return kept
+
+
+def classifier_path() -> Path | None:
+    configured = os.getenv("DETECTION_CLASSIFIER")
+    path = Path(configured) if configured else MODELS_DIR / CLASSIFIER_FILE
+    path = path if path.is_absolute() else PROJECT_ROOT / path
+    return path if path.exists() else None
+
+
+def model_paths() -> list[Path]:
+    """Every model file in models/, or only DETECTION_MODEL when that is set."""
     configured = os.getenv("DETECTION_MODEL")
     if configured:
         path = Path(configured)
-        return path if path.is_absolute() else PROJECT_ROOT / path
-    found = sorted(MODELS_DIR.glob("*.pt")) + sorted(MODELS_DIR.glob("*.onnx"))
-    return found[0] if found else None
+        path = path if path.is_absolute() else PROJECT_ROOT / path
+        return [path] if path.exists() else []
+    return sorted(MODELS_DIR.glob("*.pt")) + sorted(MODELS_DIR.glob("*.onnx"))
 
 
 class PestDetector:
@@ -103,8 +184,10 @@ class PestDetector:
         self.db = db
         self.lock = threading.Lock()
         self.model_lock = threading.Lock()  # YOLO inference is not thread-safe
-        self.model: Any = None
+        self.models: dict[str, Any] = {}  # file name -> loaded model
+        self.classifier: Any = None  # checks and names each box (see the module docstring)
         self.model_error: str | None = None
+        self.model_warning: str | None = None  # some models failed to load, the others still run
         self.loading = False
         self.frames: dict[int, tuple[bytes, float]] = {}  # newest frame per zone and when it arrived
         self.events: dict[int, threading.Event] = {}
@@ -114,39 +197,52 @@ class PestDetector:
         # Called with (boxes, frame width, frame height, time.monotonic() the frame arrived);
         # the recorder uses it to save the boxes with the recording.
         self.listeners: dict[int, list[Callable[[list[dict[str, Any]], int, int, float], None]]] = {}
-        self.last_logged: dict[int, float] = {}
+        self.last_logged: dict[tuple[int, str], float] = {}  # by (zone, pest class)
         self.threshold = DEFAULT_THRESHOLD
         self.threshold_read = 0.0
 
     # ------------------------------------------------------------------ model
     def status(self) -> tuple[bool, str]:
-        if self.model is not None:
-            return True, f"{self.model_name} running"
+        if self.models:
+            running = f"{', '.join(self.models)} running"
+            if self.classifier is not None:
+                running += ", checked by pest classifier"
+            return True, f"{running} ({self.model_warning})" if self.model_warning else running
         if self.model_error:
             return False, self.model_error
         try:
             import ultralytics  # noqa: F401
         except ImportError:
             return False, "Install the detector: pip install -r requirements-detect.txt"
-        path = model_path()
-        if not path or not path.exists():
+        if not model_paths():
             return False, f"No model file found in {MODELS_DIR} (or DETECTION_MODEL)."
         return True, "Model loads when a camera feed is live"
-
-    @property
-    def model_name(self) -> str:
-        path = model_path()
-        return path.name if path else "model"
 
     def _load_model(self) -> None:
         try:
             from ultralytics import YOLO
 
-            path = model_path()
-            if not path or not path.exists():
+            paths = model_paths()
+            if not paths:
                 raise RuntimeError(f"No model file found in {MODELS_DIR} (or DETECTION_MODEL).")
-            model = YOLO(str(path))
-            self.model = model
+            models, errors = {}, []
+            for path in paths:
+                try:
+                    models[path.name] = YOLO(str(path))
+                except Exception as exc:  # one bad file must not stop the other models
+                    errors.append(f"{path.name}: {exc}")
+            if not models:
+                raise RuntimeError("; ".join(errors))
+            classifier = None
+            path = classifier_path()
+            if path:
+                try:
+                    classifier = YOLO(str(path), task="classify")
+                except Exception as exc:  # detection still works with the detectors' own labels
+                    errors.append(f"{path.name}: {exc}")
+            self.model_warning = f"could not load {'; '.join(errors)}"[:300] if errors else None
+            self.classifier = classifier
+            self.models = models
         except ImportError:
             self.model_error = "Install the detector: pip install -r requirements-detect.txt"
         except Exception as exc:
@@ -155,12 +251,12 @@ class PestDetector:
             self.loading = False
 
     def _ensure_model(self) -> bool:
-        if self.model is not None:
+        if self.models:
             return True
         if self.model_error:
             return False
         with self.lock:
-            if not self.loading and self.model is None:
+            if not self.loading and not self.models:
                 self.loading = True
                 threading.Thread(target=self._load_model, name="detector-load", daemon=True).start()
         return False
@@ -229,24 +325,32 @@ class PestDetector:
         if image is None:
             return
         threshold = self._current_threshold()
+        # Lower than the threshold so pests already on screen are not dropped when their score dips
+        min_conf = max(threshold - KEEP_MARGIN, 5) / 100
+        classifier = self.classifier
         with self.model_lock:
-            # Lower than the threshold so pests already on screen are not dropped when their score dips
-            result = self.model.predict(image, conf=max(threshold - KEEP_MARGIN, 5) / 100, verbose=False)[0]
-        names = result.names
+            detector_conf = DETECTOR_CONF if classifier is not None else min_conf
+            results = [model.predict(image, conf=detector_conf, verbose=False)[0] for model in self.models.values()]
         boxes = []
-        for (x1, y1, x2, y2), conf, cls in zip(
-            result.boxes.xyxyn.tolist(), result.boxes.conf.tolist(), result.boxes.cls.tolist()
-        ):
-            boxes.append(
-                {
-                    "pestClass": str(names.get(int(cls), "pest")).capitalize(),
-                    "confidence": round(conf * 100, 1),
-                    "x": round(x1, 4),
-                    "y": round(y1, 4),
-                    "w": round(x2 - x1, 4),
-                    "h": round(y2 - y1, 4),
-                }
-            )
+        for result in results:
+            names = result.names
+            for (x1, y1, x2, y2), conf, cls in zip(
+                result.boxes.xyxyn.tolist(), result.boxes.conf.tolist(), result.boxes.cls.tolist()
+            ):
+                boxes.append(
+                    {
+                        "pestClass": str(names.get(int(cls), "pest")).capitalize(),
+                        "confidence": round(conf * 100, 1),
+                        "x": round(x1, 4),
+                        "y": round(y1, 4),
+                        "w": round(x2 - x1, 4),
+                        "h": round(y2 - y1, 4),
+                    }
+                )
+        if classifier is not None:
+            with self.model_lock:
+                boxes = classify_boxes(classifier, image, boxes)
+            boxes = [b for b in boxes if b["confidence"] >= min_conf * 100]
         height, width = image.shape[:2]
         boxes = track_boxes(self.tracks.setdefault(zone_id, []), boxes, threshold)
         self.live[zone_id] = {"boxes": boxes, "at": time.time(), "width": width, "height": height}
@@ -256,15 +360,16 @@ class PestDetector:
             except Exception:
                 pass  # a failing listener must not stop detection
         strong = [b for b in boxes if b["confidence"] >= threshold]
-        if strong:
-            self._log(zone_id, max(strong, key=lambda b: b["confidence"]))
+        for pest in {b["pestClass"] for b in strong}:
+            self._log(zone_id, max((b for b in strong if b["pestClass"] == pest), key=lambda b: b["confidence"]))
 
     def _log(self, zone_id: int, box: dict[str, Any]) -> None:
-        """Saves a detection like POST /api/detections does, once per cooldown per zone."""
+        """Saves a detection like POST /api/detections does, once per cooldown per zone and pest."""
         now = time.monotonic()
-        if now - self.last_logged.get(zone_id, -LOG_COOLDOWN_SECONDS) < LOG_COOLDOWN_SECONDS:
+        key = (zone_id, box["pestClass"])
+        if now - self.last_logged.get(key, -LOG_COOLDOWN_SECONDS) < LOG_COOLDOWN_SECONDS:
             return
-        self.last_logged[zone_id] = now
+        self.last_logged[key] = now
         zone = self.db().query_one(
             "SELECT z.name, c.id AS camera_id FROM zones z LEFT JOIN cameras c ON c.zone_id = z.id WHERE z.id = ?",
             [zone_id],

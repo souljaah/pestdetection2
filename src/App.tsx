@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Page } from './types';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import Backdrop from './components/Backdrop';
 import Dashboard from './pages/Dashboard';
 import LiveMonitoring from './pages/LiveMonitoring';
 import Recordings from './pages/Recordings';
@@ -29,7 +30,8 @@ export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="min-h-screen" style={{ background: '#030a05' }}>
+    <div className="min-h-screen">
+      <Backdrop />
       <Sidebar
         currentPage={currentPage}
         onNavigate={setCurrentPage}
@@ -43,19 +45,18 @@ export default function App() {
 
       {/* Main content */}
       <main
-        className="min-h-screen pt-14 lg:ml-64 transition-all duration-300"
-        style={{ background: '#030a05' }}
+        className="relative z-10 min-h-screen pt-14 lg:ml-64 transition-all duration-300"
       >
         <div className="p-4 lg:p-6">
-          <PageContent page={currentPage} />
+          {/* Re-keyed on navigation so each page plays the entrance animation */}
+          <div key={currentPage} className="page-enter">
+            <PageContent page={currentPage} />
+          </div>
         </div>
 
         {/* Footer */}
         <div className="px-4 lg:px-6 py-4" style={{ borderTop: '1px solid #0d2115' }}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs" style={{ color: '#2d4e38' }}>
-              Smart Crop Monitoring System — AgriTech IoT Platform v2.4.1
-            </span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <span className="font-mono text-xs" style={{ color: '#2d4e38' }}>
               Flask + SQLite Backend Ready — GET /api/system-status
             </span>

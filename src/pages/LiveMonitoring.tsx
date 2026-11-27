@@ -10,7 +10,7 @@ import {
   type ZoneInfo,
 } from '../lib/cameras';
 import { formatDuration, useAutoRecording } from '../lib/recordings';
-import { useLiveDetection } from '../lib/detection';
+import { summarizeBoxes, useLiveDetection } from '../lib/detection';
 import DetectionBoxes from '../components/DetectionBoxes';
 
 type Zone = ZoneInfo;
@@ -370,7 +370,7 @@ function CameraPanel({
           {liveBoxes ? (
             <span style={{ color: liveBoxes.boxes.length ? '#ef4444' : '#22c55e' }}>
               {liveBoxes.boxes.length
-                ? `${liveBoxes.boxes.length} ${liveBoxes.boxes[0].pestClass.toLowerCase()}${liveBoxes.boxes.length > 1 ? 's' : ''} found`
+                ? `${summarizeBoxes(liveBoxes.boxes)} found`
                 : `Scanning — no pest (≥ ${model.threshold}% confidence)`}
             </span>
           ) : (

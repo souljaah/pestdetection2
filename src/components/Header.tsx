@@ -98,7 +98,7 @@ export default function Header({ currentPage, onMobileMenuToggle }: HeaderProps)
 
   return (
     <header
-      className="fixed top-0 left-0 lg:left-64 right-0 z-20 flex items-center justify-between px-4 lg:px-6 h-14"
+      className="glass-header fixed top-0 left-0 lg:left-64 right-0 z-20 flex items-center justify-between px-4 lg:px-6 h-14"
       style={{ background: '#060f08', borderBottom: '1px solid #1a3022' }}
     >
       {/* Left: hamburger + title */}
@@ -120,7 +120,7 @@ export default function Header({ currentPage, onMobileMenuToggle }: HeaderProps)
           <div className="font-display text-xs text-green-600 tracking-widest uppercase hidden sm:block">
             Smart Crop Monitoring System
           </div>
-          <div className="font-display text-base font-700 text-green-100 tracking-wide uppercase">
+          <div key={currentPage} className="page-title font-display text-base font-700 text-green-100 tracking-wide uppercase">
             {PAGE_TITLES[currentPage]}
           </div>
         </div>
