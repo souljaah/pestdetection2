@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import DetectionSlides from '../components/DetectionSlides';
 import {
   CAM_STATUS,
   StreamMedia,
@@ -227,6 +228,14 @@ export default function Dashboard() {
 
   const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
+  // Tapping a Recent Detections row shows that detection (picture and details) in the slides above the table
+  const [slideTarget, setSlideTarget] = useState<{ id?: string | number; request: number }>({ request: 0 });
+  const recentRef = useRef<HTMLDivElement>(null);
+  const showDetection = (id: string | number) => {
+    setSlideTarget(t => ({ id, request: t.request + 1 }));
+    recentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div className="space-y-6">
       {/* Page header */}
@@ -303,11 +312,12 @@ export default function Dashboard() {
       </div>
 
       {/* Recent detections quick table */}
-      <div className="rounded-xl overflow-hidden" style={{ background: '#0a1a10', border: '1px solid #1a3022' }}>
+      <div ref={recentRef} className="rounded-xl overflow-hidden scroll-mt-4" style={{ background: '#0a1a10', border: '1px solid #1a3022' }}>
         <div className="px-5 py-3 flex items-center justify-between" style={{ borderBottom: '1px solid #1a3022' }}>
           <span className="font-display text-xs tracking-widest uppercase text-green-500">Recent Detections</span>
           <span className="font-mono text-xs text-green-600">Today, {todayLabel}</span>
         </div>
+        <DetectionSlides detections={history} showId={slideTarget.id} showRequest={slideTarget.request} />
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
@@ -328,7 +338,17 @@ export default function Dashboard() {
                 </tr>
               ) : (
                 history.map(d => (
-                  <tr key={d.id} className="hover:bg-green-950/30 transition-colors" style={{ borderBottom: '1px solid #0d2115' }}>
+                  <tr key={d.id} className="hover:bg-green-950/30 transition-colors cursor-pointer"
+                    style={{
+                      borderBottom: '1px solid #0d2115',
+                      ...(slideTarget.request && String(slideTarget.id) === String(d.id)
+                        ? { background: '#ef444415', boxShadow: 'inset 2px 0 0 #ef4444' }
+                        : {}),
+                    }}
+                    tabIndex={0}
+                    title="Tap to see this detection"
+                    onClick={() => showDetection(d.id)}
+                    onKeyDown={k => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); showDetection(d.id); } }}>
                     <td className="px-4 py-2.5 font-mono text-green-600">#{d.id}</td>
                     <td className="px-4 py-2.5 font-display font-600 text-green-200 uppercase tracking-wide">{d.zoneName}</td>
                     <td className="px-4 py-2.5 font-mono text-green-400">{d.camera}</td>

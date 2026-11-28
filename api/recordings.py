@@ -50,6 +50,10 @@ def _now() -> str:
 
 def _display_time(value: str) -> tuple[str, str]:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    # Stored in UTC; shown in this computer's local time (a time without a zone is UTC)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    parsed = parsed.astimezone()
     return parsed.strftime("%m/%d/%Y"), parsed.strftime("%I:%M:%S %p")
 
 

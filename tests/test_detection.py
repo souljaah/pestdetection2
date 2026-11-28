@@ -257,3 +257,30 @@ def test_a_box_inside_a_bigger_one_is_dropped_as_part_of_the_same_insect():
     leg = {"pestClass": "Aphid", "confidence": 90.0, "x": 0.2, "y": 0.2, "w": 0.1, "h": 0.1}
     elsewhere = {"pestClass": "Whitefly", "confidence": 90.0, "x": 0.8, "y": 0.8, "w": 0.1, "h": 0.1}
     assert drop_parts([leg, whole, elsewhere]) == [whole, elsewhere]
+
+
+class FakeMealybugClassifier(FakeClassifier):
+    """The pest classifier with its mealybug class (models/classifier/pest_classifier.pt)."""
+
+    def __init__(self, label="mealybug", score=0.95):
+        super().__init__(label, score)
+        self.names = {0: "aphid", 1: "grasshopper", 2: "mealybug", 3: "other", 4: "whitefly"}
+
+
+def test_mealybugs_are_boxed_named_and_logged(app):
+    detector = app.extensions["pest_detector"]
+    # The whitefly detector also fires on the mealybug; the classifier names it a mealybug
+    detector.models = {"mealybug.pt": FakeModel("mealybug", 0.7), "whitefly.pt": FakeModel("whitefly", 0.8)}
+    detector.classifier = FakeMealybugClassifier()
+    frame = cv2.imencode(".jpg", np.zeros((480, 640, 3), dtype=np.uint8))[1].tobytes()
+    client = app.test_client()
+
+    zone = None
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not (zone and zone["boxes"]):
+        detector.feed(3, frame)
+        time.sleep(0.05)
+        zone = client.get("/api/detections/live").get_json()["zones"].get("3")
+
+    assert zone["boxes"] == [{"pestClass": "Mealybug", "confidence": 95.0, "x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3}]
+    assert [d["pestClass"] for d in client.get("/api/detections").get_json()] == ["Mealybug"]

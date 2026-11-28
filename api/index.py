@@ -35,6 +35,10 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 def _display_time(value: str) -> tuple[str, str]:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    # Stored in UTC; shown in this computer's local time (a time without a zone is UTC)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    parsed = parsed.astimezone()
     return parsed.strftime("%m/%d/%Y"), parsed.strftime("%I:%M %p")
 
 
@@ -343,7 +347,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         args: list[Any] = []
         if request.args.get("range") == "today":
             clauses.append("d.detected_at >= ?")
-            args.append(datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00+00:00"))
+            # Today starts at local midnight (detected_at is stored in UTC)
+            local_midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+            args.append(local_midnight.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00"))
         if request.args.get("zoneId"):
             try:
                 zone_id = int(cast(str, request.args["zoneId"]))

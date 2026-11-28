@@ -1,4 +1,4 @@
-import { useState, useMemo, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import {
   LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend,
@@ -13,6 +13,7 @@ import {
   useZones,
   type HistoryEvent,
 } from '../lib/cameras';
+import DetectionSlides from '../components/DetectionSlides';
 
 const EVENT_ICONS: Record<string, string> = {
   detection: '🔴',
@@ -33,6 +34,8 @@ const EVENT_COLORS: Record<string, string> = {
 const ZONE_LINE_COLORS = ['#4ade80', '#f97316', '#3b82f6', '#eab308', '#a855f7', '#ec4899'];
 
 const PEST_OPTIONS = ['All', ...PEST_CLASSES];
+
+const EVENTS_PER_PAGE = 20; // Event Timeline entries per page
 
 const chartStyle = {
   backgroundColor: 'transparent',
@@ -206,6 +209,39 @@ export default function History() {
     return true;
   });
 
+  // Timeline pages: EVENTS_PER_PAGE events per page, back to page 1 when the filters change
+  const [eventPage, setEventPage] = useState(0);
+  useEffect(() => setEventPage(0), [dateFrom, dateTo, zoneFilter, pestFilter]);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  const pageCount = Math.max(1, Math.ceil(filteredEvents.length / EVENTS_PER_PAGE));
+  const currentPage = Math.min(eventPage, pageCount - 1);
+  const pageStart = currentPage * EVENTS_PER_PAGE;
+  const pagedEvents = filteredEvents.slice(pageStart, pageStart + EVENTS_PER_PAGE);
+  const goToPage = (page: number) => {
+    setEventPage(Math.min(Math.max(page, 0), pageCount - 1));
+    timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  // Tapping a "Pest detected" event shows that detection (picture and details) in the slides above
+  const [slideTarget, setSlideTarget] = useState<{ id?: string | number; request: number; eventId?: string | number }>({ request: 0 });
+  const detectionForEvent = (e: HistoryEvent) => {
+    if (e.type !== 'detection') return undefined;
+    const direct = String(e.id).startsWith('det-') ? String(e.id).slice(4) : null;
+    if (direct !== null) return fDetections.find(d => String(d.id) === direct);
+    // "Pest Detected" system events: same zone, date, time and pest (and confidence when it matches)
+    const confidence = e.detail.match(/([\d.]+)%/)?.[1];
+    const candidates = fDetections.filter(d =>
+      d.zoneName === e.zone && d.date === e.date && d.time === e.time &&
+      e.detail.toLowerCase().startsWith(d.pestClass.toLowerCase()));
+    return candidates.find(d => confidence !== undefined && d.confidence.toFixed(1) === confidence) ?? candidates[0];
+  };
+  const showDetection = (e: HistoryEvent) => {
+    const d = detectionForEvent(e);
+    if (!d) return;
+    setSlideTarget(t => ({ id: d.id, request: t.request + 1, eventId: e.id }));
+    timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const inputStyle = {
     background: '#0d2115',
     border: '1px solid #1a3022',
@@ -326,10 +362,16 @@ export default function History() {
       </div>
 
       {/* Timeline */}
-      <div className="rounded-xl overflow-hidden" style={{ background: '#0a1a10', border: '1px solid #1a3022' }}>
-        <div className="px-5 py-3" style={{ borderBottom: '1px solid #1a3022' }}>
+      <div ref={timelineRef} className="rounded-xl overflow-hidden scroll-mt-4" style={{ background: '#0a1a10', border: '1px solid #1a3022' }}>
+        <div className="px-5 py-3 flex items-center justify-between gap-3" style={{ borderBottom: '1px solid #1a3022' }}>
           <span className="font-display text-xs tracking-widest uppercase text-green-500">Event Timeline</span>
+          {filteredEvents.length > EVENTS_PER_PAGE && (
+            <span className="font-mono text-xs" style={{ color: '#4a7a58' }}>
+              Page {currentPage + 1} of {pageCount}
+            </span>
+          )}
         </div>
+        <DetectionSlides detections={fDetections} showId={slideTarget.id} showRequest={slideTarget.request} />
         <div className="p-5 space-y-0">
           {filteredEvents.length === 0 && (
             <div className="py-6 text-center font-mono text-xs" style={{ color: '#4a7a58' }}>
@@ -338,10 +380,10 @@ export default function History() {
                 : 'No events match the selected filters.'}
             </div>
           )}
-          {filteredEvents.map((e, i) => (
+          {pagedEvents.map((e, i) => (
             <div key={e.id} className="flex gap-4 relative">
               {/* Timeline line */}
-              {i < filteredEvents.length - 1 && (
+              {i < pagedEvents.length - 1 && (
                 <div className="absolute left-[18px] top-8 bottom-0 w-px" style={{ background: '#1a3022' }} />
               )}
               {/* Icon circle */}
@@ -353,7 +395,15 @@ export default function History() {
                 {EVENT_ICONS[e.type] ?? EVENT_ICONS.system}
               </div>
               {/* Content */}
-              <div className="pb-5 flex-1">
+              <div className={`pb-5 flex-1${detectionForEvent(e) ? ' cursor-pointer rounded-lg -mx-2 px-2 pt-1 -mt-1 transition-colors hover:bg-[#0d2115]' : ''}`}
+                style={slideTarget.eventId === e.id ? { background: '#ef444415', boxShadow: 'inset 2px 0 0 #ef4444' } : undefined}
+                {...(detectionForEvent(e) ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  title: 'Tap to see this detection',
+                  onClick: () => showDetection(e),
+                  onKeyDown: (k: React.KeyboardEvent) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); showDetection(e); } },
+                } : {})}>
                 <div className="flex items-center gap-3 mb-0.5">
                   <span className="font-mono text-xs font-600" style={{ color: EVENT_COLORS[e.type] ?? EVENT_COLORS.system }}>
                     {e.date} {e.time}
@@ -362,10 +412,46 @@ export default function History() {
                 </div>
                 <div className="font-display text-sm font-700 text-green-100">{e.event}</div>
                 <div className="font-mono text-xs mt-0.5" style={{ color: '#6b9478' }}>{e.detail}</div>
+                {detectionForEvent(e) && (
+                  <div className="font-mono text-xs mt-1" style={{ color: '#ef4444' }}>👁 Tap to view picture ›</div>
+                )}
               </div>
             </div>
           ))}
         </div>
+        {/* Timeline pages */}
+        {filteredEvents.length > EVENTS_PER_PAGE && (
+          <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3" style={{ borderTop: '1px solid #1a3022' }}>
+            <span className="font-mono text-xs" style={{ color: '#4a7a58' }}>
+              Showing {pageStart + 1}–{pageStart + pagedEvents.length} of {filteredEvents.length} events
+            </span>
+            <div className="flex items-center gap-2">
+              {[
+                { label: '« First', page: 0, disabled: currentPage === 0 },
+                { label: '‹ Prev', page: currentPage - 1, disabled: currentPage === 0 },
+              ].map(b => (
+                <button key={b.label} type="button" onClick={() => goToPage(b.page)} disabled={b.disabled}
+                  className="px-3 py-1.5 rounded-lg font-mono text-xs text-green-300 disabled:opacity-40"
+                  style={{ background: '#0d2115', border: '1px solid #1a3022' }}>
+                  {b.label}
+                </button>
+              ))}
+              <span className="font-mono text-xs px-2 text-green-200">
+                {currentPage + 1} / {pageCount}
+              </span>
+              {[
+                { label: 'Next ›', page: currentPage + 1, disabled: currentPage >= pageCount - 1 },
+                { label: 'Last »', page: pageCount - 1, disabled: currentPage >= pageCount - 1 },
+              ].map(b => (
+                <button key={b.label} type="button" onClick={() => goToPage(b.page)} disabled={b.disabled}
+                  className="px-3 py-1.5 rounded-lg font-mono text-xs text-green-300 disabled:opacity-40"
+                  style={{ background: '#0d2115', border: '1px solid #1a3022' }}>
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 """Pest detection on the live camera feeds with the YOLO models in models/ (aphid_detector_best.pt,
-grasshopper_detector_best.pt, whitefly_detector_best.pt). Every model file there runs on each frame.
+grasshopper_detector_best.pt, whitefly_detector_best.pt, mealybug_detector_best.pt). Every model file there runs on each frame.
 
 The recorder (api/recordings.py) already reads every frame of a feed that is live on the
 Live Monitoring page; it hands each frame to this module, so the camera is not opened twice.
@@ -13,7 +13,7 @@ Only boxes at or above the Detection Confidence Threshold (System Settings) coun
 
 The detectors each know one pest and fire on almost any insect (the aphid model scores most
 grasshoppers above 50 %), so their labels alone are unreliable. When models/classifier/pest_classifier.pt
-(or DETECTION_CLASSIFIER) is present, every box is checked by that classifier (aphid / grasshopper / whitefly / other insect):
+(or DETECTION_CLASSIFIER) is present, every box is checked by that classifier (aphid / grasshopper / whitefly / mealybug / other insect):
 overlapping boxes from different models are merged, the classifier names the pest on the crop, and
 boxes it calls "other" are dropped. The confidence shown is the classifier's. Without the file the
 detectors' own labels and scores are used as before.

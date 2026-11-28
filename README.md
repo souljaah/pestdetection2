@@ -158,12 +158,14 @@ camera streams still need an HTTPS camera gateway, reverse proxy, or tunnel.
 ## Pest detection (YOLO model)
 
 - Put the trained models in `models/` (`models/aphid_detector_best.pt`,
-  `models/grasshopper_detector_best.pt` and `models/whitefly_detector_best.pt`; every model there runs on each frame, or set
+  `models/grasshopper_detector_best.pt`, `models/whitefly_detector_best.pt` and
+  `models/mealybug_detector_best.pt`; every model there runs on each frame, or set
   `DETECTION_MODEL=path/to/model.pt` to run only that one) and install the detector once,
   venv active: `pip install -r requirements-detect.txt`.
 - Each detector knows one pest and fires on almost any insect, so every box is checked by the
   pest classifier `models/classifier/pest_classifier.pt` (aphid / grasshopper / whitefly /
-  other insect, trained on the 1,500 photos per pest in `balanced_pest_dataset`). It names the
+  mealybug / other insect, trained on the 1,500 photos per pest in `balanced_pest_dataset` and
+  the mealybug boxes of the `Mealybug.coco` and `mealybugs detection` datasets). It names the
   pest, drops other insects, and its confidence is what the threshold applies to. The *AI MODEL*
   line ends with "checked by pest classifier" when it is active.
 - While a feed is live on **Live Monitoring**, the API runs the models on the frames it is
