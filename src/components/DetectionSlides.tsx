@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DetectionRecord } from '../lib/cameras';
 import { useRecordings, type RecordingRecord } from '../lib/recordings';
+import { deleteAllSnapshots, deleteSnapshot, isRecord } from '../lib/api';
+import { useApiResource } from '../lib/useApiResource';
 
 /** GET /api/detections also sends these; DetectionRecord does not declare them. */
 type SlideDetection = DetectionRecord & {
   detectedAt?: string;
   box?: { x: number; y: number; w: number; h: number };
+  hasSnapshot?: boolean; // a picture of this detection is saved (api/snapshots.py)
 };
+
+/** GET /api/snapshots: how many detection pictures are saved and how much disk space they use. */
+type SnapshotUsage = { count: number; bytes: number };
+const NO_USAGE: SnapshotUsage = { count: 0, bytes: 0 };
+const isUsage = (v: unknown): v is SnapshotUsage =>
+  isRecord(v) && typeof v.count === 'number' && typeof v.bytes === 'number';
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 const AUTOPLAY_MS = 4000;
 // A detection is matched to a recording of its zone that was running at that moment (seconds of slack).
@@ -53,6 +68,40 @@ export default function DetectionSlides({
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
+  // Saved pictures: deleted ones are hidden at once (the detection list refreshes a bit later)
+  const usage = useApiResource('/api/snapshots', NO_USAGE, isUsage, 15000);
+  const [removed, setRemoved] = useState<Record<string, boolean>>({});
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const removePicture = async (id: string | number) => {
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteSnapshot(id);
+      setRemoved(r => ({ ...r, [String(id)]: true }));
+      await usage.refetch();
+    } catch {
+      setDeleteError('Could not delete the picture.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const removeAllPictures = async () => {
+    if (!window.confirm(`Delete all ${usage.data.count} saved detection pictures? The detections themselves are kept.`)) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteAllSnapshots();
+      setRemoved(r => ({ ...r, ...Object.fromEntries(slides.map(d => [String(d.id), true])) }));
+      await usage.refetch();
+    } catch {
+      setDeleteError('Could not delete the pictures.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const count = slides.length;
   const current = count ? slides[Math.min(index, count - 1)] : null;
@@ -80,8 +129,14 @@ export default function DetectionSlides({
 
   if (!current) return null;
 
-  const frame = findFrame(current, recordings);
-  const frameKey = `${current.id}`;
+  const recorded = findFrame(current, recordings);
+  // The saved picture comes first; without one, the frame from the recording (when it still exists)
+  const snapshotKey = `snap-${current.id}`;
+  const hasPicture = !!current.hasSnapshot && !removed[String(current.id)] && !failed[snapshotKey];
+  const frame = hasPicture
+    ? { src: `/api/detections/${encodeURIComponent(String(current.id))}/snapshot`, key: snapshotKey }
+    : recorded && { src: `/api/recordings/${recorded.id}/frame?t=${recorded.t.toFixed(1)}`, key: `${current.id}` };
+  const frameKey = frame ? frame.key : `${current.id}`;
   const showFrame = frame && !failed[frameKey];
   const position = Math.min(index, count - 1);
 
@@ -135,7 +190,7 @@ export default function DetectionSlides({
             <div className="relative inline-block">
               <img
                 key={frameKey}
-                src={`/api/recordings/${frame.id}/frame?t=${frame.t.toFixed(1)}`}
+                src={frame.src}
                 alt={`${current.pestClass} detected in ${current.zoneName}`}
                 className="block max-w-full"
                 style={{ maxHeight: 320 }}
@@ -150,6 +205,14 @@ export default function DetectionSlides({
                     height: `${current.box.h * 100}%`,
                     boxShadow: '0 0 0 1px #00000060',
                   }} />
+              )}
+              {hasPicture && (
+                <button type="button" onClick={() => void removePicture(current.id)} disabled={deleting}
+                  className="absolute top-2 right-2 px-2 py-1 rounded font-mono text-xs text-white disabled:opacity-50"
+                  style={{ background: '#000000b0', border: '1px solid #ef444480' }}
+                  title="Delete this saved picture (the detection is kept)">
+                  🗑 Delete picture
+                </button>
               )}
             </div>
           ) : (
@@ -193,6 +256,21 @@ export default function DetectionSlides({
               className="w-2 h-2 rounded-full"
               style={{ background: i === position ? '#ef4444' : '#1a3022' }} />
           ))}
+        </div>
+      )}
+
+      {/* Storage used by the saved detection pictures, and deleting them all */}
+      {usage.data.count > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-3 mt-4">
+          {deleteError && <span className="font-mono text-xs" style={{ color: '#ef4444' }}>{deleteError}</span>}
+          <span className="font-mono text-xs" style={{ color: '#4a7a58' }}>
+            Saved pictures: {usage.data.count} ({formatSize(usage.data.bytes)})
+          </span>
+          <button type="button" onClick={() => void removeAllPictures()} disabled={deleting}
+            className="px-3 py-1.5 rounded-lg font-mono text-xs disabled:opacity-40"
+            style={{ background: '#ef444415', border: '1px solid #ef444460', color: '#f87171' }}>
+            🗑 Delete all pictures
+          </button>
         </div>
       )}
     </div>

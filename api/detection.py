@@ -361,9 +361,9 @@ class PestDetector:
                 pass  # a failing listener must not stop detection
         strong = [b for b in boxes if b["confidence"] >= threshold]
         for pest in {b["pestClass"] for b in strong}:
-            self._log(zone_id, max((b for b in strong if b["pestClass"] == pest), key=lambda b: b["confidence"]))
+            self._log(zone_id, max((b for b in strong if b["pestClass"] == pest), key=lambda b: b["confidence"]), frame)
 
-    def _log(self, zone_id: int, box: dict[str, Any]) -> None:
+    def _log(self, zone_id: int, box: dict[str, Any], frame: bytes | None = None) -> None:
         """Saves a detection like POST /api/detections does, once per cooldown per zone and pest."""
         now = time.monotonic()
         key = (zone_id, box["pestClass"])
@@ -405,6 +405,22 @@ class PestDetector:
                 ),
             ]
         )
+        if frame:
+            self._save_snapshot(zone_id, detected_at, frame)
+
+    def _save_snapshot(self, zone_id: int, detected_at: str, frame: bytes) -> None:
+        """Keeps the frame as the detection's picture (api/snapshots.py) for the detection slides."""
+        try:
+            from api.snapshots import save_snapshot
+
+            row = self.db().query_one(
+                "SELECT id FROM detections WHERE zone_id = ? AND detected_at = ? ORDER BY id DESC LIMIT 1",
+                [zone_id, detected_at],
+            )
+            if row:
+                save_snapshot(row["id"], frame)
+        except Exception:
+            pass  # a picture that cannot be saved must not stop detection
 
 
 def register_detection(app: Flask, db: Callable[[], Database]) -> PestDetector:

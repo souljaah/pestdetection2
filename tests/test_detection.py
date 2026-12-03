@@ -284,3 +284,32 @@ def test_mealybugs_are_boxed_named_and_logged(app):
 
     assert zone["boxes"] == [{"pestClass": "Mealybug", "confidence": 95.0, "x": 0.1, "y": 0.2, "w": 0.2, "h": 0.3}]
     assert [d["pestClass"] for d in client.get("/api/detections").get_json()] == ["Mealybug"]
+
+
+def test_each_logged_detection_keeps_its_picture_until_deleted(app):
+    import api.snapshots as snapshots
+
+    detector = app.extensions["pest_detector"]
+    detector.models = {"aphid.pt": FakeModel("aphid", 0.95)}
+    frame = cv2.imencode(".jpg", np.zeros((480, 640, 3), dtype=np.uint8))[1].tobytes()
+    client = app.test_client()
+
+    assert wait_until(lambda: detector.feed(1, frame) or client.get("/api/detections").get_json())
+    detection = client.get("/api/detections").get_json()[0]
+    assert wait_until(lambda: client.get("/api/detections").get_json()[0]["hasSnapshot"])
+    picture = client.get(f"/api/detections/{detection['id']}/snapshot")
+    assert picture.status_code == 200 and picture.mimetype == "image/jpeg"
+    assert client.get("/api/snapshots").get_json()["count"] == 1
+
+    token = client.get("/api/csrf").get_json()["csrfToken"]
+    headers = {"X-CSRF-Token": token}
+    assert client.delete(f"/api/detections/{detection['id']}/snapshot").status_code == 403  # CSRF protected
+    assert client.delete(f"/api/detections/{detection['id']}/snapshot", headers=headers).get_json()["deleted"]
+    assert client.get(f"/api/detections/{detection['id']}/snapshot").status_code == 404
+    assert client.get("/api/detections").get_json()[0]["hasSnapshot"] is False
+
+    snapshots.save_snapshot(detection["id"], frame)
+    snapshots.save_snapshot(999, frame)
+    assert client.delete("/api/snapshots", headers=headers).get_json() == {"deleted": 2}
+    assert client.get("/api/snapshots").get_json() == {"count": 0, "bytes": 0}
+    assert len(client.get("/api/detections").get_json()) == 1  # the detection itself is kept

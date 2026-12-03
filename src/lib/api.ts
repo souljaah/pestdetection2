@@ -128,6 +128,14 @@ export const deleteAllRecordings = (zoneId?: string) =>
     "DELETE",
   )
 
+/* ------------------------ detection pictures (snapshots) ------------------------ */
+/** Deletes the saved picture of one detection (the detection itself is kept). */
+export const deleteSnapshot = (detectionId: string | number) =>
+  mutateJson<{ deleted: boolean }>(`/api/detections/${encodeURIComponent(String(detectionId))}/snapshot`, "DELETE")
+
+/** Deletes every saved detection picture (the detections are kept). */
+export const deleteAllSnapshots = () => mutateJson<{ deleted: number }>("/api/snapshots", "DELETE")
+
 /* -------------------------------- settings -------------------------------- */
 function parseSettings(value: unknown): ApiSettings & { csrfToken?: string } {
   if (

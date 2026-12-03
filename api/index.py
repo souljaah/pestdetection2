@@ -15,6 +15,7 @@ from werkzeug.exceptions import HTTPException
 from api.db import SCHEMA_PATH, Database, DatabaseConfigurationError
 from api.detection import register_detection
 from api.recordings import register_recordings
+from api.snapshots import has_snapshot, register_snapshots
 from api.validation import (
     DETECTION_STATUSES,
     SPRAY_STATUSES,
@@ -324,6 +325,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             "date": date,
             "time": time,
             "detectedAt": row["detected_at"],
+            "hasSnapshot": has_snapshot(row["id"]),
         }
         if row["box_x"] is not None:
             payload["box"] = {
@@ -571,6 +573,14 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
             ]
         )
 
+    def _detector_status() -> dict[str, Any]:
+        """The pest detector's own status (the same as the AI MODEL line on Live Monitoring)."""
+        detector = app.extensions.get("pest_detector")
+        if detector is None:
+            return {"ok": False, "detail": "No detection service heartbeat reported"}
+        ok, message = detector.status()
+        return {"ok": ok, "detail": message}
+
     @app.get("/api/system-status")
     def system_status() -> Any:
         database_ok = db().ping()
@@ -584,7 +594,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         return jsonify(
             {
                 "controller": {"ok": False, "detail": "No controller heartbeat reported"},
-                "model": {"ok": False, "detail": "No detection service heartbeat reported"},
+                "model": _detector_status(),
                 "sprayController": {"ok": False, "detail": "No spray controller heartbeat reported"},
                 "database": {"ok": database_ok, "detail": f"{db().backend_name} connected" if database_ok else "Database unavailable"},
                 "network": {"ok": True, "detail": "Flask API responding"},
@@ -628,6 +638,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
 
     detector = register_detection(app, db)
     register_recordings(app, db, require_csrf, on_frame=detector.feed, detector=detector)
+    register_snapshots(app, require_csrf)
 
     return app
 

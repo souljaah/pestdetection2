@@ -236,6 +236,15 @@ export default function Dashboard() {
     recentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  // Recent Detections table pages: ROWS_PER_PAGE detections per page
+  const ROWS_PER_PAGE = 15;
+  const [recentPage, setRecentPage] = useState(0);
+  const recentPageCount = Math.max(1, Math.ceil(history.length / ROWS_PER_PAGE));
+  const currentRecentPage = Math.min(recentPage, recentPageCount - 1);
+  const recentStart = currentRecentPage * ROWS_PER_PAGE;
+  const pagedHistory = history.slice(recentStart, recentStart + ROWS_PER_PAGE);
+  const goToRecentPage = (page: number) => setRecentPage(Math.min(Math.max(page, 0), recentPageCount - 1));
+
   return (
     <div className="space-y-6">
       {/* Page header */}
@@ -337,7 +346,7 @@ export default function Dashboard() {
                   </td>
                 </tr>
               ) : (
-                history.map(d => (
+                pagedHistory.map(d => (
                   <tr key={d.id} className="hover:bg-green-950/30 transition-colors cursor-pointer"
                     style={{
                       borderBottom: '1px solid #0d2115',
@@ -370,6 +379,39 @@ export default function Dashboard() {
             </tbody>
           </table>
         </div>
+        {/* Recent Detections pages */}
+        {history.length > ROWS_PER_PAGE && (
+          <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3" style={{ borderTop: '1px solid #1a3022' }}>
+            <span className="font-mono text-xs" style={{ color: '#4a7a58' }}>
+              Showing {recentStart + 1}–{recentStart + pagedHistory.length} of {history.length} detections
+            </span>
+            <div className="flex items-center gap-2">
+              {[
+                { label: '« First', page: 0, disabled: currentRecentPage === 0 },
+                { label: '‹ Prev', page: currentRecentPage - 1, disabled: currentRecentPage === 0 },
+              ].map(b => (
+                <button key={b.label} type="button" onClick={() => goToRecentPage(b.page)} disabled={b.disabled}
+                  className="px-3 py-1.5 rounded-lg font-mono text-xs text-green-300 disabled:opacity-40"
+                  style={{ background: '#0d2115', border: '1px solid #1a3022' }}>
+                  {b.label}
+                </button>
+              ))}
+              <span className="font-mono text-xs px-2 text-green-200">
+                {currentRecentPage + 1} / {recentPageCount}
+              </span>
+              {[
+                { label: 'Next ›', page: currentRecentPage + 1, disabled: currentRecentPage >= recentPageCount - 1 },
+                { label: 'Last »', page: recentPageCount - 1, disabled: currentRecentPage >= recentPageCount - 1 },
+              ].map(b => (
+                <button key={b.label} type="button" onClick={() => goToRecentPage(b.page)} disabled={b.disabled}
+                  className="px-3 py-1.5 rounded-lg font-mono text-xs text-green-300 disabled:opacity-40"
+                  style={{ background: '#0d2115', border: '1px solid #1a3022' }}>
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

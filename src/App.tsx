@@ -3,6 +3,7 @@ import type { Page } from './types';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Backdrop from './components/Backdrop';
+import BackdropMovers from './components/BackdropMovers';
 import Dashboard from './pages/Dashboard';
 import LiveMonitoring from './pages/LiveMonitoring';
 import Recordings from './pages/Recordings';
@@ -32,6 +33,7 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <Backdrop />
+      <BackdropMovers />
       <Sidebar
         currentPage={currentPage}
         onNavigate={setCurrentPage}
